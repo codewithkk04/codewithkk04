@@ -3,6 +3,8 @@ package codewithkk.backend.service;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
@@ -20,6 +22,8 @@ import java.util.UUID;
 @Service
 public class FileUploadService {
 
+    private static final Logger log = LoggerFactory.getLogger(FileUploadService.class);
+
     @Value("${app.upload.dir:uploads/pdfs}")
     private String uploadDir;
 
@@ -33,6 +37,10 @@ public class FileUploadService {
     public void init() {
         useCloudinary = cloudinary != null;
         if (!useCloudinary) {
+            log.warn("Cloudinary is NOT configured (CLOUDINARY_CLOUD_NAME / "
+                    + "CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET). Falling back to local "
+                    + "disk at '{}'. Hosts with ephemeral disks will lose uploads on redeploy.",
+                    uploadDir);
             uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
             try {
                 Files.createDirectories(uploadPath);
