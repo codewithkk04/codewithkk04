@@ -22,7 +22,6 @@ import java.util.Optional;
  */
 @RestController
 @RequestMapping("/api/bundle")
-@CrossOrigin(origins = "*")
 public class BundlePurchaseController {
 
     @Autowired

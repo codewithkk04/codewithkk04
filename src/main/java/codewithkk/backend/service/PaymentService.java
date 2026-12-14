@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -38,24 +40,41 @@ public class PaymentService {
     @Autowired
     private UserRepository userRepository;
 
-    public PaymentOrderResponse createOrder(double amount, String currency) {
-        if (!razorpayConfig.isConfigured()) {
-            throw new IllegalStateException("Razorpay is not configured on this server");
-        }
+    /**
+     * The prices that may actually be charged. The browser never decides this:
+     * whatever it sends is checked against this catalogue (or a known bundle id)
+     * before an order is created.
+     */
+    private static final Map<String, Double> BUNDLE_PRICES = Map.of(
+            "interview", 22.0,
+            "notes", 22.0,
+            "combo", 39.0
+    );
+
+    public PaymentOrderResponse createOrder(String bundleId, double requestedAmount) {
+        // Validate the request before touching external configuration, so a
+        // tampered price is rejected as a 400 even when Razorpay is down.
+        double amount = resolvePrice(bundleId, requestedAmount);
         if (amount <= 0) {
             throw new IllegalArgumentException("Invalid amount");
         }
+        if (!razorpayConfig.isConfigured()) {
+            throw new IllegalStateException("Razorpay is not configured on this server");
+        }
+        // The storefront sells in rupees; never let the client pick a currency
+        // that would make the same numeric amount worth more.
+        final String currency = "INR";
         try {
             JSONObject orderRequest = new JSONObject();
             orderRequest.put("amount", (int) Math.round(amount * 100));
-            orderRequest.put("currency", currency != null ? currency : "INR");
+            orderRequest.put("currency", currency);
             orderRequest.put("receipt", "txn_" + System.currentTimeMillis());
 
             Order order = razorpayClient.orders.create(orderRequest);
             return new PaymentOrderResponse(
                     order.get("id"),
                     amount,
-                    currency != null ? currency : "INR",
+                    currency,
                     razorpayConfig.getKeyId()
             );
         } catch (RazorpayException e) {
@@ -67,6 +86,30 @@ public class PaymentService {
                     razorpayConfig.getKeyId(), amount, currency, e.getMessage(), e);
             throw new RuntimeException("Failed to create Razorpay order: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Resolves the chargeable price.
+     *
+     * <p>A known {@code bundleId} is authoritative. An older client that sends
+     * only {@code amount} is accepted only when that amount is one of the real
+     * bundle prices, so an arbitrary value (e.g. ₹1) is rejected.
+     */
+    private static double resolvePrice(String bundleId, double requestedAmount) {
+        if (bundleId != null && !bundleId.isBlank()) {
+            Double price = BUNDLE_PRICES.get(bundleId.trim().toLowerCase(Locale.ROOT));
+            if (price == null) {
+                throw new IllegalArgumentException("Unknown bundle: " + bundleId);
+            }
+            return price;
+        }
+
+        boolean knownPrice = BUNDLE_PRICES.values().stream()
+                .anyMatch(p -> Math.abs(p - requestedAmount) < 0.001);
+        if (!knownPrice) {
+            throw new IllegalArgumentException("Unknown bundle or invalid amount");
+        }
+        return requestedAmount;
     }
 
     /**
@@ -83,6 +126,9 @@ public class PaymentService {
     @Transactional
     public BundlePurchase verifyPayment(String razorpayOrderId, String razorpayPaymentId,
                                         String razorpaySignature, String authenticatedEmail) {
+        if (!razorpayConfig.isConfigured()) {
+            throw new IllegalStateException("Razorpay is not configured on this server");
+        }
         if (razorpayOrderId == null || razorpayPaymentId == null || razorpaySignature == null
                 || razorpayOrderId.isBlank() || razorpayPaymentId.isBlank() || razorpaySignature.isBlank()) {
             throw new IllegalArgumentException("Missing payment verification details");

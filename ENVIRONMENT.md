@@ -102,3 +102,35 @@ The app logs (but does not crash) when something is missing:
   will fail.
 
 All three should be clean in a healthy production log.
+
+## Database URL validation
+
+`BackendApplication` checks `MYSQL_URL` before Spring starts. If it is not a
+`jdbc:` URL (for example Railway's native `mysql://...`), the app exits with a
+clear message instead of an opaque driver error. The URL is never logged.
+
+## Payment pricing
+
+`POST /api/payment/create-order` takes a `bundleId`. Prices live in
+`PaymentService.BUNDLE_PRICES` (`interview`=22, `notes`=22, `combo`=39) and are
+resolved server-side; the browser cannot choose an amount. Currency is fixed to
+`INR`. A request that sends only `amount` is accepted only if it equals one of
+those prices (backwards compatibility).
+
+## Build and test
+
+From the backend directory:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-17"   # or your JDK 17 path
+.\mvnw.cmd clean test                              # uses in-memory H2, no MySQL needed
+.\mvnw.cmd -DskipTests package                     # produces target/backend-0.0.1-SNAPSHOT.jar
+```
+
+From the frontend directory:
+
+```powershell
+npm install
+npm run build
+```
+

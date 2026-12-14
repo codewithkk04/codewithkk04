@@ -1,32 +1,36 @@
 package codewithkk.backend.controller;
 
+import codewithkk.backend.dto.PaymentOrderRequest;
 import codewithkk.backend.dto.PaymentOrderResponse;
 import codewithkk.backend.dto.VerifyPaymentRequest;
 import codewithkk.backend.entity.BundlePurchase;
 import codewithkk.backend.service.PaymentService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
-import org.springframework.http.HttpStatus;
-
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/payment")
-@CrossOrigin(origins = "*")
 public class PaymentController {
 
     @Autowired
     private PaymentService paymentService;
 
+    /**
+     * Creates a Razorpay order. The price is resolved from the server-side
+     * catalogue using {@code bundleId}; the client-supplied {@code amount} is
+     * only honoured when it exactly matches a known bundle price, so a request
+     * cannot buy access for an arbitrary (e.g. ₹1) amount.
+     */
     @PostMapping("/create-order")
-    public ResponseEntity<PaymentOrderResponse> createOrder(@RequestBody Map<String, Object> body) {
-        double amount = Double.parseDouble(body.getOrDefault("amount", 22).toString());
-        String currency = body.getOrDefault("currency", "INR").toString();
-        return ResponseEntity.ok(paymentService.createOrder(amount, currency));
+    public ResponseEntity<PaymentOrderResponse> createOrder(@RequestBody PaymentOrderRequest request) {
+        return ResponseEntity.ok(paymentService.createOrder(
+                request.getBundleId(),
+                request.getAmount()
+        ));
     }
 
     @PostMapping("/verify")
